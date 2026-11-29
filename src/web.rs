@@ -71,6 +71,9 @@ pub fn create_router(lan: Lan, address: SocketAddr, code: AccessCode, publisher:
         .route("/viewer.css", get(|| async {
             ([(header::CONTENT_TYPE, "text/css; charset=utf-8")], include_str!("../assets/viewer.css"))
         }))
+        .route("/favicon.svg", get(|| async {
+            ([(header::CONTENT_TYPE, "image/svg+xml")], include_str!("../docs/ubcast.svg"))
+        }))
         .route("/offer", post(post_offer))
         .route("/viewer/{viewer_id}", get(watch_viewer).delete(delete_viewer))
         .layer(DefaultBodyLimit::max(MAX_OFFER_BYTES))
@@ -105,7 +108,7 @@ async fn restrict_to_lan(
     headers.insert(
         header::CONTENT_SECURITY_POLICY,
         HeaderValue::from_static(concat!(
-            "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; ",
+            "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; ",
             "media-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
         )),
     );

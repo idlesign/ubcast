@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::process::Command;
 
 fn main() -> Result<(), Box<dyn Error>> {
-    for path in ["build.rs", "Cargo.toml", "Cargo.lock", "src", "assets"] {
+    for path in ["build.rs", "Cargo.toml", "Cargo.lock", "src", "assets", "docs/ubcast.svg"] {
         println!("cargo:rerun-if-changed={path}");
     }
 

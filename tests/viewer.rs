@@ -40,6 +40,29 @@ async fn serves_current_viewer_controls_without_caching() -> Result<()> {
 }
 
 #[tokio::test]
+async fn serves_the_landing_icon_for_the_viewer_and_tab() -> Result<()> {
+    let (router, _) = create_test_app()?;
+    let viewer = Request::get("/").header(header::HOST, HOST).body(Body::empty())?;
+    let favicon = Request::get("/favicon.svg").header(header::HOST, HOST).body(Body::empty())?;
+
+    let page = send_request(router.clone(), viewer, "127.0.0.1:3000").await?;
+    let icon = send_request(router, favicon, "127.0.0.1:3000").await?;
+
+    assert_eq!(page.status(), StatusCode::OK);
+    let policy = page.headers()[header::CONTENT_SECURITY_POLICY].to_str()?;
+    assert!(policy.split(';').any(|directive| directive.trim() == "img-src 'self'"));
+    let html = to_bytes(page.into_body(), 16 * 1024).await?;
+    let html = std::str::from_utf8(&html)?;
+    assert!(html.contains("<link rel=\"icon\" href=\"/favicon.svg\""));
+    assert!(html.contains("<img src=\"/favicon.svg\""));
+
+    assert_eq!(icon.status(), StatusCode::OK);
+    assert_eq!(icon.headers()[header::CONTENT_TYPE], "image/svg+xml");
+    assert_eq!(to_bytes(icon.into_body(), 1024).await?.as_ref(), include_bytes!("../docs/ubcast.svg"));
+    Ok(())
+}
+
+#[tokio::test]
 async fn displays_the_same_build_version_in_cli_and_viewer() -> Result<()> {
     let (router, _) = create_test_app()?;
     let request = Request::get("/").header(header::HOST, HOST).body(Body::empty())?;

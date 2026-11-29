@@ -4,6 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>ubcast {{VERSION}}</title>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" sizes="any">
     <link rel="stylesheet" href="/viewer.css">
     <script src="/viewer.js" defer></script>
 </head>
@@ -11,7 +12,10 @@
     <main>
         <video id="screen" aria-label="Screen stream" autoplay muted playsinline></video>
         <section id="panel" aria-labelledby="title">
-            <h1 id="title">ubcast</h1>
+            <h1 id="title">
+                <img src="/favicon.svg" width="32" height="32" alt="">
+                ubcast
+            </h1>
             <p id="status" role="status" data-message="pinPrompt">Enter the six-digit PIN shown in the sender’s terminal.</p>
             <form id="pair" novalidate>
                 <label for="code" data-message="pinLabel">Connection PIN</label>

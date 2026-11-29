@@ -57,6 +57,9 @@ main:fullscreen video {
 }
 
 h1 {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
     margin: 0;
     font-size: 2rem;
 }
