@@ -1,7 +1,7 @@
 use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, OnceLock};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::Context;
 use async_trait::async_trait;
@@ -24,6 +24,9 @@ use webrtc::peer_connection::{
 use crate::capture::{Capture, Resolution, Source, start_desktop_audio};
 
 const OFFER_TIMEOUT: Duration = Duration::from_secs(6);
+const AUDIO_PACKET_INTERVAL: Duration = Duration::from_millis(20);
+const AUDIO_SEND_DELAY: Duration = Duration::from_millis(20);
+const AUDIO_REPORT_INTERVAL: Duration = Duration::from_secs(5);
 
 /// Why a new browser viewer could not connect.
 #[derive(Debug)]
@@ -53,6 +56,8 @@ pub struct Publisher {
     address: SocketAddr,
     resolution: Resolution,
     audio_enabled: bool,
+    audio_bitrate: u32,
+    debug: bool,
     stopping: AtomicBool,
     peer: Mutex<Option<Peer>>,
     output: ViewerOutput,
@@ -60,11 +65,13 @@ pub struct Publisher {
 
 impl Publisher {
     /// Prepare the publisher. The UDP socket uses the same address and port as the web server.
-    pub fn new(address: SocketAddr, resolution: Resolution, audio_enabled: bool) -> Self {
+    pub fn new(address: SocketAddr, resolution: Resolution, audio_enabled: bool, audio_bitrate: u32, debug: bool) -> Self {
         Self {
             address,
             resolution,
             audio_enabled,
+            audio_bitrate,
+            debug,
             stopping: AtomicBool::new(false),
             peer: Mutex::new(None),
             output: ViewerOutput::new(),
@@ -121,7 +128,7 @@ impl Publisher {
     }
 
     /// Encode media while a viewer is ready, keeping video running if audio is unavailable.
-    pub async fn relay(&self, source: &Source, fps: u8) -> anyhow::Result<()> {
+    pub async fn relay(&self, source: &Source, fps: u8, video_bitrate: Option<u32>) -> anyhow::Result<()> {
         let mut feed = ViewerFeed(self.output.state.subscribe());
 
         loop {
@@ -132,7 +139,7 @@ impl Publisher {
                     changed?;
                     continue;
                 }
-                started = source.start(self.resolution, fps) => started?,
+                started = source.start(self.resolution, fps, video_bitrate) => started?,
             };
             let result = tokio::select! {
                 biased;
@@ -140,8 +147,16 @@ impl Publisher {
                 finished = playback.forward(&mut capture) => finished.map(|()| false),
             };
             let stopped = capture.stop().await;
-            let viewer_changed = result?;
             stopped?;
+            let viewer_changed = match result {
+                Ok(changed) => changed,
+                Err(error) => {
+                    eprintln!("Capture interrupted: {error:#}. Waiting for the viewer to reconnect.");
+                    self.close_viewer(playback.viewer_id).await
+                        .context("Could not release the interrupted connection")?;
+                    continue;
+                }
+            };
 
             if !viewer_changed {
                 self.close_viewer(playback.viewer_id).await.context("Could not release the browser connection")?;
@@ -229,6 +244,8 @@ impl Publisher {
             address,
             video,
             audio,
+            audio_bitrate: self.audio_bitrate,
+            debug: self.debug,
             output: self.output.clone(),
             gathered: Notify::new(),
             payload_types: OnceLock::new(),
@@ -325,6 +342,7 @@ struct Playback {
     address: IpAddr,
     video: PlaybackTrack,
     audio: Option<PlaybackTrack>,
+    audio_bitrate: u32,
 }
 
 impl Playback {
@@ -338,7 +356,83 @@ impl Playback {
         // Keep the video running if the optional audio capture stops.
         tokio::select! {
             result = &mut video => result,
-            _audio_stopped = audio.forward_audio() => video.await,
+            _audio_stopped = audio.forward_audio(self.audio_bitrate) => video.await,
+        }
+    }
+}
+
+#[derive(Default)]
+struct AudioTimestampNormalizer {
+    origin: Option<(u16, u32)>,
+}
+
+impl AudioTimestampNormalizer {
+    fn normalize(&mut self, packet: &mut Packet) {
+        let sequence = packet.header.sequence_number;
+        let (first_sequence, first_timestamp) = *self.origin.get_or_insert((sequence, packet.header.timestamp));
+        // The pipeline fixes every Opus packet at 20 ms, or 960 ticks at 48 kHz.
+        let packets = u32::from(sequence.wrapping_sub(first_sequence));
+        packet.header.timestamp = first_timestamp.wrapping_add(packets * 960);
+    }
+}
+
+#[derive(Default)]
+struct AudioMetrics {
+    last_sequence: Option<u16>,
+    last_timestamp: Option<u32>,
+    last_arrival: Option<Instant>,
+    last_report: Option<Instant>,
+    sequence_gaps: u32,
+    timestamp_gaps: u32,
+    arrival_gaps: u32,
+    send_delays: u32,
+    max_arrival_gap: Duration,
+    max_send_delay: Duration,
+}
+
+impl AudioMetrics {
+    fn record(&mut self, sequence: u16, timestamp: u32, started: Instant, send_delay: Duration) {
+        if self.last_sequence.is_some_and(|last| sequence != last.wrapping_add(1)) {
+            self.sequence_gaps += 1;
+        }
+        if self.last_timestamp.is_some_and(|last| timestamp.wrapping_sub(last) != 960) {
+            self.timestamp_gaps += 1;
+        }
+        if let Some(last) = self.last_arrival {
+            let arrival_gap = started.duration_since(last);
+            if arrival_gap > AUDIO_PACKET_INTERVAL * 2 {
+                self.arrival_gaps += 1;
+                self.max_arrival_gap = self.max_arrival_gap.max(arrival_gap);
+            }
+        }
+        if send_delay > AUDIO_SEND_DELAY {
+            self.send_delays += 1;
+        }
+        self.max_send_delay = self.max_send_delay.max(send_delay);
+        self.last_sequence = Some(sequence);
+        self.last_timestamp = Some(timestamp);
+        self.last_arrival = Some(started);
+
+        let should_report = self.last_report.is_none_or(|last| started.duration_since(last) >= AUDIO_REPORT_INTERVAL);
+        if should_report && (self.sequence_gaps > 0 || self.timestamp_gaps > 0 || self.arrival_gaps > 0 || self.send_delays > 0) {
+            eprintln!(
+                "Audio RTP: sequence gaps={}, timestamp gaps (not 20 ms)={}, arrival gaps (>40 ms)={}, max arrival gap={:.1} ms, send delays (>20 ms)={}, max send delay={:.1} ms",
+                self.sequence_gaps,
+                self.timestamp_gaps,
+                self.arrival_gaps,
+                self.max_arrival_gap.as_secs_f64() * 1000.0,
+                self.send_delays,
+                self.max_send_delay.as_secs_f64() * 1000.0,
+            );
+            self.sequence_gaps = 0;
+            self.timestamp_gaps = 0;
+            self.arrival_gaps = 0;
+            self.send_delays = 0;
+            self.max_arrival_gap = Duration::default();
+            self.max_send_delay = Duration::default();
+        }
+        if should_report {
+            self.last_report = Some(started);
         }
     }
 }
@@ -347,18 +441,30 @@ impl Playback {
 struct PlaybackTrack {
     media: MediaTrack,
     payload_type: u8,
+    audio_metrics: Option<Arc<Mutex<AudioMetrics>>>,
 }
 
 impl PlaybackTrack {
     async fn send(&self, mut packet: Packet) -> bool {
         packet.header.payload_type = self.payload_type;
         packet.header.ssrc = self.media.ssrc;
-        self.media.track.write_rtp(packet).await.is_ok()
+        let sequence = packet.header.sequence_number;
+        let timestamp = packet.header.timestamp;
+        let started = Instant::now();
+        let sent = self.media.track.write_rtp(packet).await.is_ok();
+        if let Some(metrics) = &self.audio_metrics {
+            metrics.lock().await.record(sequence, timestamp, started, started.elapsed());
+        }
+        sent
     }
 
-    async fn forward_audio(&self) -> anyhow::Result<()> {
-        let mut capture = start_desktop_audio()?;
-        let result = capture.forward(async |packet| self.send(packet).await).await;
+    async fn forward_audio(&self, bitrate: u32) -> anyhow::Result<()> {
+        let mut capture = start_desktop_audio(bitrate).await?;
+        let mut timestamps = AudioTimestampNormalizer::default();
+        let result = capture.forward(async |mut packet| {
+            timestamps.normalize(&mut packet);
+            self.send(packet).await
+        }).await;
         let stopped = capture.stop().await;
         result.and(stopped)
     }
@@ -368,6 +474,7 @@ impl PlaybackTrack {
 struct MediaTrack {
     ssrc: u32,
     track: Arc<TrackLocalStaticRTP>,
+    is_audio: bool,
 }
 
 impl MediaTrack {
@@ -400,11 +507,15 @@ impl MediaTrack {
                 ..Default::default()
             }],
         )));
-        Ok(Self { ssrc, track })
+        Ok(Self { ssrc, track, is_audio: kind == RtpCodecKind::Audio })
     }
 
-    fn prepare_playback(&self, payload_type: u8) -> PlaybackTrack {
-        PlaybackTrack { media: self.clone(), payload_type }
+    fn prepare_playback(&self, payload_type: u8, debug: bool) -> PlaybackTrack {
+        PlaybackTrack {
+            media: self.clone(),
+            payload_type,
+            audio_metrics: (self.is_audio && debug).then(|| Arc::new(Mutex::new(AudioMetrics::default()))),
+        }
     }
 }
 
@@ -418,6 +529,8 @@ struct Viewer {
     address: IpAddr,
     video: MediaTrack,
     audio: Option<MediaTrack>,
+    audio_bitrate: u32,
+    debug: bool,
     output: ViewerOutput,
     gathered: Notify,
     payload_types: OnceLock<PayloadTypes>,
@@ -438,9 +551,10 @@ impl PeerConnectionEventHandler for Viewer {
                     self.output.connect(Playback {
                         viewer_id: self.viewer_id,
                         address: self.address,
-                        video: self.video.prepare_playback(payload_types.video),
+                        video: self.video.prepare_playback(payload_types.video, self.debug),
                         audio: self.audio.as_ref().zip(payload_types.audio)
-                            .map(|(track, payload_type)| track.prepare_playback(payload_type)),
+                            .map(|(track, payload_type)| track.prepare_playback(payload_type, self.debug)),
+                        audio_bitrate: self.audio_bitrate,
                     });
                 }
             }

@@ -21,27 +21,39 @@ const MAX_OFFER_BYTES: usize = 16 * 1024;
 const MAX_PIN_FAILURES: u8 = 5;
 const PIN_COOLDOWN: Duration = Duration::from_secs(30);
 
-/// A fresh six-digit browser PIN for each run.
+/// A fresh browser PIN for each run, or a fixed placeholder when authentication is disabled.
 #[derive(Clone)]
-pub struct AccessCode(String);
+pub struct AccessCode {
+    value: String,
+    disabled: bool,
+}
 
 impl AccessCode {
     /// Generate the code from the operating system's random number source.
     pub fn generate() -> Result<Self> {
         let random = getrandom::u64().map_err(|error| anyhow!("Could not generate an access code: {error}"))?;
-        Ok(Self(format!("{:06}", random % 1_000_000)))
+        Ok(Self { value: format!("{:06}", random % 1_000_000), disabled: false })
+    }
+
+    /// Use a fixed placeholder for automatic connections with `--no-pin`.
+    pub fn disabled() -> Self {
+        Self { value: "000000".into(), disabled: true }
+    }
+
+    fn is_disabled(&self) -> bool {
+        self.disabled
     }
 
     /// Return the code for display to the local user.
     pub fn as_str(&self) -> &str {
-        &self.0
+        &self.value
     }
 
     fn allows(&self, headers: &HeaderMap) -> bool {
         let token = headers.get(header::AUTHORIZATION)
             .and_then(|value| value.to_str().ok())
             .and_then(|value| value.strip_prefix("Bearer "));
-        token.is_some_and(|value| bool::from(value.as_bytes().ct_eq(self.0.as_bytes())))
+        token.is_some_and(|value| bool::from(value.as_bytes().ct_eq(self.value.as_bytes())))
     }
 }
 
@@ -62,9 +74,13 @@ struct PinFailures {
 
 /// Serve the embedded viewer and authenticated connection endpoints.
 pub fn create_router(lan: Lan, address: SocketAddr, code: AccessCode, publisher: Arc<Publisher>) -> Router {
+    let auto_connect = code.is_disabled();
     let state = WebState { lan, address, code, failures: Arc::default(), publisher };
     Router::new()
-        .route("/", get(|| async { Html(include_str!(concat!(env!("OUT_DIR"), "/viewer.html"))) }))
+        .route("/", get(move || async move {
+            let auto_connect = if auto_connect { "true" } else { "false" };
+            Html(include_str!(concat!(env!("OUT_DIR"), "/viewer.html")).replace("{{AUTO_CONNECT}}", auto_connect))
+        }))
         .route("/viewer.js", get(|| async {
             ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8")], include_str!("../assets/viewer.js"))
         }))

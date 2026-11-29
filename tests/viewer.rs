@@ -33,6 +33,7 @@ async fn serves_current_viewer_controls_without_caching() -> Result<()> {
     let body = to_bytes(response.into_body(), 16 * 1024).await?;
     let html = std::str::from_utf8(&body)?;
     assert!(html.contains("<html lang=\"en\">"));
+    assert!(html.contains("data-auto-connect=\"false\""));
     assert!(html.contains("id=\"sound\""));
     assert!(html.contains("id=\"fullscreen\""));
     assert!(html.contains("id=\"stop-watching\""));
@@ -129,6 +130,21 @@ fn creates_a_six_digit_pin() -> Result<()> {
     Ok(())
 }
 
+#[tokio::test]
+async fn no_pin_mode_connects_automatically_with_the_placeholder() -> Result<()> {
+    let code = AccessCode::disabled();
+    let router = create_app(code)?;
+    let request = Request::get("/").header(header::HOST, HOST).body(Body::empty())?;
+
+    let response = send_request(router.clone(), request, "127.0.0.1:3000").await?;
+    let html = to_bytes(response.into_body(), 16 * 1024).await?;
+    let offer = send_offer(router, "000000").await?;
+
+    assert!(std::str::from_utf8(&html)?.contains("data-auto-connect=\"true\""));
+    assert_eq!(offer.status(), StatusCode::BAD_REQUEST);
+    Ok(())
+}
+
 #[tokio::test(start_paused = true)]
 async fn unlocks_pin_validation_after_the_cooldown() -> Result<()> {
     let (router, code) = create_test_app()?;
@@ -196,11 +212,15 @@ async fn rejects_oversized_offers() -> Result<()> {
 }
 
 fn create_test_app() -> Result<(Router, AccessCode)> {
+    let code = AccessCode::generate()?;
+    Ok((create_app(code.clone())?, code))
+}
+
+fn create_app(code: AccessCode) -> Result<Router> {
     let lan = Lan::resolve(Some(Ipv4Addr::LOCALHOST))?;
     let address = HOST.parse()?;
-    let code = AccessCode::generate()?;
-    let publisher = Arc::new(Publisher::new(address, Resolution::FullHd, true));
-    Ok((create_router(lan, address, code.clone(), publisher), code))
+    let publisher = Arc::new(Publisher::new(address, Resolution::FullHd, true, 96_000, false));
+    Ok(create_router(lan, address, code, publisher))
 }
 
 async fn send_offer(router: Router, pin: &str) -> Result<Response> {

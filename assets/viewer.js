@@ -15,6 +15,7 @@
     const requestFullscreen = stage.requestFullscreen || stage.webkitRequestFullscreen;
     const exitFullscreen = document.exitFullscreen || document.webkitExitFullscreen;
     const canFullscreen = typeof requestFullscreen === "function" && typeof exitFullscreen === "function";
+    const autoConnect = document.body.dataset.autoConnect === "true";
     const language = /^ru(?:-|$)/i.test(navigator.language) ? "ru" : "en";
     const translations = {
         en: {
@@ -122,7 +123,12 @@
                 signal: watcher ? watcher.signal : undefined
             });
             if (response.status === 204) {
-                returnToPairing(attempt, messages.streamEnded, false);
+                if (attempt.allowReconnect) {
+                    returnToPairing(attempt, messages.connecting, false);
+                    start(attempt.pin, true);
+                } else {
+                    returnToPairing(attempt, messages.streamEnded, false);
+                }
             }
         } catch (error) {
             returnToPairing(attempt, messages.disconnected);
@@ -164,7 +170,7 @@
         closeConnection(release);
         resetPanel();
         status.textContent = message;
-        connect.focus();
+        input.focus();
     }
 
     function waitForCandidates(peer) {
@@ -270,13 +276,13 @@
         }
     }
 
-    async function start(value) {
+    async function start(value, reconnecting = false) {
         const pin = readPin(value);
         if (!pin) {
             status.textContent = messages.pinPrompt;
             return;
         }
-        input.value = pin;
+        input.value = "";
         if (connection && connection.pin === pin) {
             return;
         }
@@ -297,7 +303,7 @@
             const peer = new RTCPeerConnection({ iceServers: [] });
             attempt = {
                 peer, pin, path: null, remoteStream: null, audioTrack: null,
-                triedSound: false, watcher: null
+                triedSound: false, watcher: null, allowReconnect: !reconnecting
             };
             connection = attempt;
             playbackTimeout = window.setTimeout(function () {
@@ -370,6 +376,8 @@
             if (pin) {
                 input.value = pin;
                 start(pin);
+            } else if (autoConnect && !connection) {
+                start("000000");
             }
         } catch (error) {
             status.textContent = messages.invalidAddress;
@@ -406,25 +414,46 @@
     });
     video.addEventListener("volumechange", updateSoundControl);
 
+    function fitVideo() {
+        const width = video.videoWidth;
+        const height = video.videoHeight;
+        if (!width || !height) {
+            return;
+        }
+        const bounds = stage.getBoundingClientRect();
+        const scale = Math.min(bounds.width / width, bounds.height / height);
+        const fittedWidth = Math.max(1, Math.floor(width * scale));
+        const fittedHeight = Math.max(1, Math.floor(height * scale));
+        video.style.width = fittedWidth + "px";
+        video.style.height = fittedHeight + "px";
+        video.style.left = Math.floor(bounds.left + (bounds.width - fittedWidth) / 2) + "px";
+        video.style.top = Math.floor(bounds.top + (bounds.height - fittedHeight) / 2) + "px";
+    }
+
     function showPlayback() {
         if (!connection || video.paused || !video.videoWidth) {
             return;
         }
         const wasPlaying = document.body.classList.contains("playing");
+        connection.allowReconnect = true;
         window.clearTimeout(playbackTimeout);
+        fitVideo();
         document.body.classList.add("playing");
         panel.hidden = true;
         fullscreen.hidden = !canFullscreen;
         stopWatching.hidden = false;
         updateSoundControl();
         if (!wasPlaying) {
+            enterViewerFullscreen();
             const firstControl = canFullscreen ? fullscreen : stopWatching;
             firstControl.focus();
         }
     }
 
+    video.addEventListener("loadedmetadata", fitVideo);
     video.addEventListener("playing", showPlayback);
     video.addEventListener("resize", showPlayback);
+    window.addEventListener("resize", fitVideo);
 
     function isViewerFullscreen() {
         return (document.fullscreenElement || document.webkitFullscreenElement) === stage;
@@ -440,20 +469,29 @@
         }
     }
 
-    fullscreen.addEventListener("click", async function () {
-        if (isViewerFullscreen()) {
-            await leaveViewerFullscreen();
+    async function enterViewerFullscreen() {
+        if (!canFullscreen || isViewerFullscreen()) {
             return;
         }
         try {
             await requestFullscreen.call(stage);
         } catch (error) {
-            // The video already fills the browser viewport if immersive fullscreen is unavailable.
+            // Browsers may require a user gesture before allowing fullscreen.
         }
+    }
+
+    fullscreen.addEventListener("click", async function () {
+        if (isViewerFullscreen()) {
+            await leaveViewerFullscreen();
+            return;
+        }
+        await enterViewerFullscreen();
     });
 
     function updateFullscreenControl() {
         const active = isViewerFullscreen();
+        fitVideo();
+        window.requestAnimationFrame(fitVideo);
         fullscreen.dataset.active = active ? "true" : "false";
         setControlLabel(fullscreen, active ? messages.exitFullscreen : messages.fullscreen);
         if (active && !document.body.classList.contains("playing")) {
@@ -473,5 +511,10 @@
         }
     });
     window.addEventListener("hashchange", readAddress);
+    window.addEventListener("load", function () {
+        if (!connection) {
+            input.focus();
+        }
+    });
     readAddress();
 })();

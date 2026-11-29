@@ -11,7 +11,7 @@ that can play H.264 over WebRTC and, for sound, Opus.
 On Ubuntu 24.04 LTS or 26.04 LTS, install the runtime packages:
 
 ```bash
-sudo apt install coreutils gstreamer1.0-tools \
+sudo apt install coreutils gstreamer1.0-tools pulseaudio-utils \
   gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad
 ```
 
@@ -24,6 +24,11 @@ sudo apt install pipewire wireplumber gstreamer1.0-pipewire
 
 On Wayland, also install a screencast portal backend for your desktop. For
 GNOME, use `sudo apt install xdg-desktop-portal-gnome`.
+
+`pulseaudio-utils` provides `pactl` for the recommended PulseAudio-compatible
+desktop audio capture. Hardware H.264 encoding also needs a VA-API driver for
+the GPU, such as `intel-media-va-driver` for supported Intel graphics. Without
+one, ubcast falls back to software OpenH264 encoding.
 
 ## Run a downloaded executable
 

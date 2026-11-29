@@ -160,7 +160,7 @@ fn create_offer(with_audio: bool) -> Result<String> {
 }
 
 fn create_publisher(audio_enabled: bool) -> Publisher {
-    Publisher::new(SocketAddr::from((Ipv4Addr::LOCALHOST, 0)), Resolution::FullHd, audio_enabled)
+    Publisher::new(SocketAddr::from((Ipv4Addr::LOCALHOST, 0)), Resolution::FullHd, audio_enabled, 96_000, false)
 }
 
 async fn get_answer(offer: String, audio_enabled: bool) -> Result<SessionDescription> {

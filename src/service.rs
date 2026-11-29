@@ -17,7 +17,13 @@ pub struct ServiceOptions {
     pub port: u16,
     pub resolution: Resolution,
     pub fps: u8,
+    /// Custom video bitrate in bits per second.
+    pub video_bitrate: Option<u32>,
     pub audio_enabled: bool,
+    /// Audio bitrate in bits per second.
+    pub audio_bitrate: u32,
+    pub no_pin: bool,
+    pub debug: bool,
     pub test_pattern: bool,
 }
 
@@ -29,7 +35,7 @@ pub async fn serve(
     interrupted: impl Future<Output = Result<()>>,
 ) -> Result<()> {
     let lan = Lan::resolve(options.bind)?;
-    let code = AccessCode::generate()?;
+    let code = if options.no_pin { AccessCode::disabled() } else { AccessCode::generate()? };
     let listener = TcpListener::bind((lan.address(), options.port))
         .await
         .context("Could not open the web port; choose another one with --port")?;
@@ -42,7 +48,13 @@ pub async fn serve(
         result = &mut interrupted => return result,
         opened = Source::open(options.test_pattern) => opened?,
     };
-    let publisher = Arc::new(Publisher::new(address, options.resolution, options.audio_enabled && !options.test_pattern));
+    let publisher = Arc::new(Publisher::new(
+        address,
+        options.resolution,
+        options.audio_enabled && !options.test_pattern,
+        options.audio_bitrate,
+        options.debug,
+    ));
     let router = create_router(lan, address, code.clone(), publisher.clone());
     let mut viewer_events = publisher.subscribe_viewer_events();
     let mut source_closed = false;
@@ -58,7 +70,7 @@ pub async fn serve(
                 closed
             },
             result = server => result.context("The web server stopped"),
-            result = publisher.relay(&source, options.fps) => result,
+            result = publisher.relay(&source, options.fps, options.video_bitrate) => result,
             result = forward_viewer_events(&mut viewer_events, &on_viewer_event) => result,
         }
     }.await;

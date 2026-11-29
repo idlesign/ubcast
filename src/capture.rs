@@ -18,6 +18,7 @@ use tokio::time::timeout;
 const PIPEWIRE_CHILD_FD: i32 = 3;
 const RTP_MTU: usize = 1100;
 const VIDEO_START_TIMEOUT: Duration = Duration::from_secs(10);
+const VIDEO_PACKET_TIMEOUT: Duration = Duration::from_secs(3);
 const AUDIO_PACKET_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// The encoded frame size. Smaller sources and non-16:9 screens are letterboxed as needed.
@@ -38,8 +39,8 @@ impl Resolution {
 
     fn settings(self) -> (u32, u32, u32) {
         match self {
-            Self::FullHd => (1920, 1080, 8_000_000),
-            Self::Hd => (1280, 720, 4_500_000),
+            Self::FullHd => (1920, 1080, 4_000_000),
+            Self::Hd => (1280, 720, 3_000_000),
         }
     }
 }
@@ -76,16 +77,26 @@ impl Source {
         bail!("Run ubcast from a graphical Wayland or X11 session, or use --test-pattern")
     }
 
-    /// Start a lower-priority encoder for a connected viewer.
-    pub async fn start(&self, resolution: Resolution, fps: u8) -> Result<Capture> {
+    /// Start a lower-priority encoder for a connected viewer, optionally with a custom bitrate.
+    pub async fn start(&self, resolution: Resolution, fps: u8, custom_bitrate: Option<u32>) -> Result<Capture> {
         ensure!(fps > 0, "The capture frame rate must be positive");
 
-        let mut command = create_encoder();
+        let use_vaapi = matches!(&self.0, SourceKind::Wayland(_)) && has_vaapi().await;
+        if use_vaapi {
+            eprintln!("Using VA-API H.264 encoding with DMABuf capture.");
+        }
+        let mut command = create_encoder(true);
         match &self.0 {
             SourceKind::Wayland(portal) => {
-                command.args(["pipewiresrc", "do-timestamp=true", "keepalive-time=100"])
+                command.args([
+                    "pipewiresrc", "do-timestamp=true", "keepalive-time=100", "on-disconnect=error",
+                ])
                     .arg(format!("fd={PIPEWIRE_CHILD_FD}"))
                     .arg(&portal.target);
+                if use_vaapi {
+                    // VA-API can convert DMABuf directly, avoiding Mutter's broken SHM direct-scanout path.
+                    command.args(["!", "video/x-raw(memory:DMABuf)"]);
+                }
                 command
                     .fd_mappings(vec![FdMapping {
                         parent_fd: portal.open_remote().await?,
@@ -94,7 +105,7 @@ impl Source {
                     .context("Could not hand the PipeWire connection to GStreamer")?;
             }
             SourceKind::X11 => {
-                command.args(["ximagesrc", "show-pointer=true", "!"])
+                command.args(["ximagesrc", "show-pointer=true", "use-damage=false", "do-timestamp=true", "!"])
                     .arg(format!("video/x-raw,framerate={fps}/1"));
             }
             SourceKind::TestPattern => {
@@ -103,7 +114,10 @@ impl Source {
             }
         }
 
-        let (width, height, bitrate) = resolution.settings();
+        let (width, height, default_bitrate) = resolution.settings();
+        let bitrate = custom_bitrate.unwrap_or(default_bitrate);
+        // Two-second GOPs limit large bursts while retaining reasonably fast recovery.
+        let keyframe_interval = u16::from(fps) * 2;
         command.args([
             "!", "queue", "max-size-buffers=2", "max-size-bytes=0", "max-size-time=0", "leaky=downstream",
         ])
@@ -115,19 +129,29 @@ impl Source {
                 "!", "videoconvert", "!", "video/x-raw,format=I420",
                 "!", "videoscale", "add-borders=true",
             ]);
+        } else if use_vaapi {
+            command.args(["!", "vapostproc", "add-borders=true", "disable-passthrough=true"]);
         } else {
             command.args(["!", "videoconvertscale", "add-borders=true"]);
         }
+        let format = if use_vaapi { "NV12" } else { "I420" };
         command.arg("!")
             .arg(format!(
-                "video/x-raw,format=I420,width={width},height={height},framerate={fps}/1,pixel-aspect-ratio=1/1"
-            ))
-            .args([
+                "video/x-raw,format={format},width={width},height={height},framerate={fps}/1,pixel-aspect-ratio=1/1"
+            ));
+        if use_vaapi {
+            command.args(["!", "vah264enc", "rate-control=cbr", "target-usage=7"])
+                .arg(format!("key-int-max={keyframe_interval}"))
+                .arg(format!("bitrate={}", bitrate.div_ceil(1000)));
+        } else {
+            command.args([
                 "!", "openh264enc", "usage-type=screen", "complexity=low", "rate-control=bitrate",
                 "multi-thread=2",
             ])
-            .arg(format!("gop-size={}", fps.div_ceil(2)))
-            .arg(format!("bitrate={bitrate}"))
+                .arg(format!("gop-size={keyframe_interval}"))
+                .arg(format!("bitrate={bitrate}"));
+        }
+        command
             .args([
                 "!", "video/x-h264,profile=constrained-baseline",
                 "!", "rtph264pay", "config-interval=-1", "pt=96", "aggregate-mode=none",
@@ -159,24 +183,80 @@ impl Source {
 }
 
 /// Capture the default PipeWire playback monitor without opening an input device.
-pub(crate) fn start_desktop_audio() -> Result<Capture> {
-    let mut command = create_encoder();
-    // Keep the selected playback monitor for the lifetime of this capture.
+pub(crate) async fn start_desktop_audio(bitrate: u32) -> Result<Capture> {
+    let mut command = create_encoder(false);
+    if let Some(monitor) = find_pulse_monitor().await {
+        eprintln!("Using PulseAudio-compatible desktop audio capture.");
+        command.args(["pulsesrc", "client-name=ubcast", "buffer-time=100000"])
+            .arg(format!("device={monitor}"));
+    } else {
+        // Keep the selected playback monitor for the lifetime of this capture.
+        command.args([
+            "pipewiresrc", "client-name=ubcast", "on-disconnect=error",
+            "stream-properties=props,media.type=Audio,stream.capture.sink=true,node.dont-reconnect=true,node.dont-move=true",
+        ]);
+    }
     command.stderr(Stdio::null()).args([
-        "pipewiresrc", "client-name=ubcast",
-        "stream-properties=props,media.type=Audio,stream.capture.sink=true,node.dont-reconnect=true,node.dont-move=true",
         "!", "audio/x-raw,format=S16LE,rate=48000,channels=2",
-        "!", "opusenc", "bitrate=96000", "complexity=5", "max-payload-size=1000",
-        "!", "rtpopuspay",
+        "!", "audiobuffersplit", "output-buffer-duration=1/50",
+        "!", "opusenc", "complexity=5", "frame-size=20", "max-payload-size=1000", "perfect-timestamp=true",
     ]);
+    command.arg(format!("bitrate={bitrate}"))
+        .args(["!", "rtpopuspay", "min-ptime=20000000", "max-ptime=20000000"]);
 
     Capture::spawn(command, CaptureKind::Audio)
 }
 
-fn create_encoder() -> Command {
-    let mut command = Command::new("nice");
+async fn find_pulse_monitor() -> Option<String> {
+    let available = Command::new("gst-inspect-1.0")
+        .args(["--exists", "pulsesrc"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status().await.ok()?.success();
+    if !available {
+        return None;
+    }
+    let output = Command::new("pactl")
+        .arg("get-default-sink")
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output().await.ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let sink = String::from_utf8(output.stdout).ok()?.trim().to_owned();
+    if sink.is_empty() {
+        return None;
+    }
+    Some(format!("{sink}.monitor"))
+}
+
+async fn has_vaapi() -> bool {
+    for element in ["vapostproc", "vah264enc"] {
+        let found = Command::new("gst-inspect-1.0")
+            .args(["--exists", element])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status().await;
+        if !found.is_ok_and(|status| status.success()) {
+            return false;
+        }
+    }
+    true
+}
+
+fn create_encoder(low_priority: bool) -> Command {
+    let mut command = if low_priority {
+        let mut encoder = Command::new("nice");
+        encoder.args(["-n", "5", "gst-launch-1.0"]);
+        encoder
+    } else {
+        Command::new("gst-launch-1.0")
+    };
     command
-        .args(["-n", "5", "gst-launch-1.0", "-q", "--no-fault", "--no-position"])
+        .args(["-q", "--no-fault", "--no-position"])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::inherit())
@@ -201,7 +281,7 @@ impl Capture {
     fn spawn(mut command: Command, kind: CaptureKind) -> Result<Self> {
         command.arg(format!("mtu={RTP_MTU}"))
             .args(["!", "rtpstreampay", "!", "fdsink", "fd=1", "sync=false", "enable-last-sample=false"]);
-        let mut child = command.spawn().context("Could not start the lower-priority GStreamer process")?;
+        let mut child = command.spawn().context("Could not start the GStreamer process")?;
         let output = child.stdout.take().context("GStreamer did not open its output pipe")?;
         Ok(Self { kind, child, output: BufReader::new(output) })
     }
@@ -226,8 +306,8 @@ impl Capture {
                 return Ok(());
             }
             if matches!(self.kind, CaptureKind::Video) {
-                // A stationary desktop need not produce frames continuously.
-                deadline = None;
+                // PipeWire keepalives and the other sources must continue even on a stationary desktop.
+                deadline = Some(VIDEO_PACKET_TIMEOUT);
             }
         }
     }
