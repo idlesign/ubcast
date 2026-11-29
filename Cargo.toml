@@ -1,6 +1,6 @@
 [package]
 name = "ubcast"
-version = "0.1.1"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.91"
 description = "Share a Linux desktop with a browser on the local network"

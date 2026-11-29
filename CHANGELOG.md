@@ -1,6 +1,6 @@
 # ubcast changelog
 
-### Unreleased
+### v0.2.0 [2026-11-29]
 
 * ++ Add `--no-pin` for automatic viewer connections on trusted networks, and enter fullscreen during playback when the browser allows it.
 * ++ Add `--debug` for optional diagnostic reports.
