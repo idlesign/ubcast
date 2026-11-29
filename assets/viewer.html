@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>ubcast {{VERSION}}</title>
+    <link rel="stylesheet" href="/viewer.css">
+    <script src="/viewer.js" defer></script>
+</head>
+<body>
+    <main>
+        <video id="screen" aria-label="Screen stream" autoplay muted playsinline></video>
+        <section id="panel" aria-labelledby="title">
+            <h1 id="title">ubcast</h1>
+            <p id="status" role="status" data-message="pinPrompt">Enter the six-digit PIN shown in the sender’s terminal.</p>
+            <form id="pair" novalidate>
+                <label for="code" data-message="pinLabel">Connection PIN</label>
+                <input id="code" type="text" inputmode="numeric" maxlength="16"
+                       autocomplete="off" aria-describedby="status" required>
+                <button type="submit" id="connect" data-message="connect">Connect</button>
+            </form>
+            <button id="play" type="button" data-message="play" hidden>Play</button>
+            <noscript>Enable JavaScript to watch the stream.</noscript>
+            <p class="build-version">ubcast {{VERSION}}</p>
+        </section>
+        <div id="controls">
+            <button id="sound" class="icon-button" type="button" data-muted="true" data-label="enableSound"
+                    aria-label="Enable sound" title="Enable sound" hidden>
+                <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                    <path d="M11 5 6 9H3v6h3l5 4z"></path>
+                    <path class="sound-on-icon" d="M15 9a4 4 0 0 1 0 6m3-9a8 8 0 0 1 0 12"></path>
+                    <path class="sound-off-icon" d="m16 10 4 4m0-4-4 4"></path>
+                </svg>
+            </button>
+            <button id="fullscreen" class="icon-button" type="button" data-active="false" data-label="fullscreen"
+                    aria-label="Full screen" title="Full screen" hidden>
+                <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                    <path class="enter-fullscreen-icon" d="M8 3H3v5m13-5h5v5m0 8v5h-5m-8 0H3v-5"></path>
+                    <path class="exit-fullscreen-icon" d="M3 8h5V3m13 5h-5V3m5 13h-5v5m-13-5h5v5"></path>
+                </svg>
+            </button>
+            <button id="stop-watching" class="icon-button" type="button" data-label="stopWatching"
+                    aria-label="Stop watching" title="Stop watching" hidden>
+                <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                    <path d="m6 6 12 12M18 6 6 18"></path>
+                </svg>
+            </button>
+        </div>
+    </main>
+</body>
+</html>

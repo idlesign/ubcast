@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="Mirror your Linux desktop and its playback audio to a browser on the same local network.">
+    <meta name="theme-color" content="#0b1318">
+    <title>ubcast — Share your Linux desktop in a browser</title>
+    <link rel="canonical" href="https://idlesign.github.io/ubcast/">
+    <link rel="icon" href="./ubcast.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="./site.css">
+</head>
+<body>
+    <a class="skip-link" href="#main">Skip to content</a>
+    <header class="site-header">
+        <div class="wrap header-inner">
+            <a class="wordmark" href="./" aria-label="ubcast home">
+                <span class="brand-mark" aria-hidden="true"></span>
+                ubcast
+            </a>
+            <nav class="site-nav" aria-label="Main navigation">
+                <a href="#start">Quick start</a>
+                <a href="#requirements">Requirements</a>
+                <a href="https://github.com/idlesign/ubcast">GitHub</a>
+            </nav>
+        </div>
+    </header>
+
+    <main id="main">
+        <section class="intro" aria-labelledby="headline">
+            <div class="wrap hero">
+                <div class="hero-copy">
+                    <p class="eyebrow">Local screen sharing</p>
+                    <h1 id="headline">A screen here.<br><span>A browser there.</span></h1>
+                    <p class="lede">Share your Linux desktop and its playback audio with a computer, phone, tablet, or TV on the same network. Nothing to install on the viewing device.</p>
+                    <div class="actions">
+                        <a class="button button-primary" href="#start">Get started</a>
+                        <a class="button" href="https://github.com/idlesign/ubcast">View on GitHub</a>
+                    </div>
+                </div>
+
+                <figure class="signal">
+                    <svg class="signal-art" viewBox="0 0 560 318" role="img" aria-labelledby="signal-title signal-description">
+                        <title id="signal-title">One screen in two places</title>
+                        <desc id="signal-description">Illustration of a Linux desktop mirroring the same scene to a browser over the local network.</desc>
+                        <defs>
+                            <pattern id="signal-grid" width="24" height="24" patternUnits="userSpaceOnUse">
+                                <path d="M24 0H0v24" fill="none" stroke="#253940" stroke-width="1"></path>
+                            </pattern>
+                            <symbol id="mirror-scene" viewBox="0 0 240 144">
+                                <rect width="240" height="144" fill="#19383e"></rect>
+                                <circle cx="177" cy="44" r="22" fill="#a9f8c0"></circle>
+                                <path d="M0 122 70 56l49 44 34-27 87 68v3H0Z" fill="#3d7773"></path>
+                                <path d="M0 120 45 89l47 35 44-16 68 22 36-10v24H0Z" fill="#27585b"></path>
+                                <path d="M0 132 37 123l79 10 52-6 72 10v7H0Z" fill="#214a50"></path>
+                            </symbol>
+                        </defs>
+                        <rect width="560" height="318" fill="#101c22"></rect>
+                        <rect width="560" height="318" fill="url(#signal-grid)"></rect>
+                        <path d="M271 113h30a12 12 0 0 0 12-12V79a12 12 0 0 1 12-12h77a12 12 0 0 1 12 12v28"
+                              fill="none" stroke="#a9f8c0" stroke-width="2" stroke-dasharray="4 5"></path>
+                        <circle cx="271" cy="113" r="4" fill="#a9f8c0"></circle>
+                        <circle cx="414" cy="106" r="4" fill="#a9f8c0"></circle>
+                        <rect x="27" y="53" width="247" height="174" rx="12" fill="#091418" stroke="#547078" stroke-width="2"></rect>
+                        <rect x="38" y="64" width="225" height="152" rx="5" fill="#1a2930"></rect>
+                        <use href="#mirror-scene" x="38" y="75" width="225" height="135"></use>
+                        <path d="M99 238h103m-69-11-5 11m40-11 5 11" fill="none" stroke="#547078" stroke-width="2" stroke-linecap="round"></path>
+                        <rect x="303" y="106" width="232" height="164" rx="11" fill="#0a151a" stroke="#7cb58f" stroke-width="2"></rect>
+                        <path d="M304 128h230" stroke="#36544e"></path>
+                        <circle cx="318" cy="117" r="2.1" fill="#a9f8c0"></circle>
+                        <circle cx="327" cy="117" r="2.1" fill="#58746f"></circle>
+                        <circle cx="336" cy="117" r="2.1" fill="#58746f"></circle>
+                        <use href="#mirror-scene" x="311" y="132" width="216" height="129.6"></use>
+                        <path d="M37 273v6m8-13v20m8-30v40m8-28v16m8-19v22m8-17v12m8-10v8m8-15v22m8-17v12m8-8v4"
+                              fill="none" stroke="#a9f8c0" stroke-width="2" stroke-linecap="round" opacity=".7"></path>
+                        <path d="M126 276h146" stroke="#38524f" stroke-width="1" stroke-dasharray="3 5"></path>
+                    </svg>
+                    <figcaption class="signal-caption">
+                        <span>Linux sender</span>
+                        <span class="signal-local">Same network</span>
+                        <span>Browser viewer</span>
+                    </figcaption>
+                </figure>
+            </div>
+        </section>
+
+        <section class="site-section wrap" id="start" aria-labelledby="start-title">
+            <p class="eyebrow">Quick start</p>
+            <h2 id="start-title">From desktop to browser</h2>
+            <div class="start-layout">
+                <ol class="steps">
+                    <li>
+                        <h3>Prepare the sender</h3>
+                        <p>Use a Linux executable or <a href="https://github.com/idlesign/ubcast/blob/HEAD/INSTALL.md#install-from-source">build from source</a>. Install the <a href="https://github.com/idlesign/ubcast/blob/HEAD/INSTALL.md#runtime-dependencies">runtime dependencies</a> on the sender.</p>
+                    </li>
+                    <li>
+                        <h3>Start sharing</h3>
+                        <p>Run ubcast from your desktop session. On Wayland, choose a screen or a window when prompted.</p>
+                    </li>
+                    <li>
+                        <h3>Open the printed address</h3>
+                        <p>On the viewing device, open the address with the PIN after <code>#</code>, or enter the PIN on the connection page.</p>
+                    </li>
+                </ol>
+                <div class="terminal-stack">
+                    <figure class="terminal">
+                        <figcaption>On the Linux computer</figcaption>
+                        <pre><code>chmod +x ./ubcast
+./ubcast</code></pre>
+                        <p>Run from the directory containing the executable.</p>
+                    </figure>
+                    <p class="audio-note">Playback audio is included when available. Use <code>--no-audio</code> for video only.</p>
+                    <a href="https://github.com/idlesign/ubcast/blob/HEAD/INSTALL.md">Read the installation guide</a>
+                </div>
+            </div>
+        </section>
+
+        <section class="requirements" id="requirements" aria-labelledby="requirements-title">
+            <div class="site-section wrap">
+                <p class="eyebrow">Requirements</p>
+                <h2 id="requirements-title">What you need</h2>
+                <dl class="requirements-list">
+                    <div>
+                        <dt>To share</dt>
+                        <dd>A Linux desktop running X11 or Wayland and GStreamer with H.264 encoding. PipeWire is needed for playback audio and Wayland capture; Wayland also needs a screencast portal.</dd>
+                    </div>
+                    <div>
+                        <dt>To watch</dt>
+                        <dd>A browser on the same local network that supports H.264 over WebRTC, plus Opus for audio. One viewer can watch at a time.</dd>
+                    </div>
+                </dl>
+                <div class="network-note">
+                    <div>
+                        <h3>Keep it local</h3>
+                        <p>The stream does not go through an online relay. Use ubcast on a trusted local network: WebRTC encrypts the media, but the viewer page and PIN exchange use HTTP.</p>
+                    </div>
+                    <a class="button" href="https://github.com/idlesign/ubcast/blob/HEAD/docs/quickstart.md">Usage and troubleshooting</a>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <footer class="site-footer">
+        <div class="wrap footer-inner">
+            <a class="wordmark" href="./">ubcast</a>
+            <a href="https://github.com/idlesign/ubcast/blob/HEAD/LICENSE">BSD 3-Clause License</a>
+        </div>
+    </footer>
+</body>
+</html>

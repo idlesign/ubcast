@@ -1,0 +1,44 @@
+[package]
+name = "ubcast"
+version = "0.1.1"
+edition = "2024"
+rust-version = "1.91"
+description = "Share a Linux desktop with a browser on the local network"
+license = "BSD-3-Clause"
+authors = ["Igor Starikov"]
+repository = "https://github.com/idlesign/ubcast"
+readme = "README.md"
+include = [
+    "/assets/**",
+    "/AUTHORS.md",
+    "/build.rs",
+    "/CHANGELOG.md",
+    "/Cargo.lock",
+    "/Cargo.toml",
+    "/CONTRIBUTING.md",
+    "/INSTALL.md",
+    "/LICENSE",
+    "/README.md",
+    "/docs/**",
+    "/src/**",
+    "/tests/**",
+]
+
+[dependencies]
+anyhow = "1"
+ashpd = { version = "0.14", features = ["screencast"] }
+async-trait = "0.1"
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
+clap = { version = "4", features = ["derive"] }
+command-fds = { version = "0.3", features = ["tokio"] }
+futures-util = "0.3"
+getrandom = "0.4"
+nix = { version = "0.31", features = ["net"] }
+rtc = "0.21.1"
+subtle = "2"
+tokio = { version = "1", features = ["io-util", "macros", "net", "process", "rt-multi-thread", "signal", "sync", "time"] }
+webrtc = "0.21.1"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["test-util"] }
+tower = { version = "0.5", features = ["util"] }

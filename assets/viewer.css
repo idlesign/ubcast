@@ -1,0 +1,164 @@
+:root {
+    color-scheme: dark;
+    font-family: system-ui, sans-serif;
+    color: #f4f6fa;
+    background: #0d1016;
+}
+
+* {
+    box-sizing: border-box;
+}
+
+[hidden] {
+    display: none !important;
+}
+
+body {
+    margin: 0;
+}
+
+main {
+    display: grid;
+    place-items: center;
+    min-height: 100vh;
+    padding: 1rem;
+    background: #0d1016;
+}
+
+main:fullscreen {
+    background: #000;
+}
+
+video {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    background: #000;
+    visibility: hidden;
+}
+
+.playing video {
+    visibility: visible;
+}
+
+main:fullscreen video {
+    position: absolute;
+}
+
+#panel {
+    position: relative;
+    width: min(100%, 31rem);
+    padding: 2rem;
+    border: 1px solid #363d4c;
+    border-radius: 1rem;
+    background: #171c26;
+}
+
+h1 {
+    margin: 0;
+    font-size: 2rem;
+}
+
+p {
+    line-height: 1.5;
+    margin: 0.75rem 0 1.5rem;
+    color: #cdd5e4;
+}
+
+.build-version {
+    margin: 1.25rem 0 0;
+    color: #a4afc3;
+    font-size: 0.85rem;
+}
+
+form {
+    display: grid;
+    gap: 0.75rem;
+}
+
+button,
+input {
+    min-height: 3rem;
+    padding: 0.55rem 0.8rem;
+    border: 1px solid #58637b;
+    border-radius: 0.55rem;
+    font: inherit;
+}
+
+input {
+    width: 100%;
+    background: #0d1016;
+    color: inherit;
+}
+
+button {
+    cursor: pointer;
+    background: #d9e6ff;
+    color: #101c33;
+    font-weight: 700;
+}
+
+button:disabled {
+    cursor: wait;
+    opacity: 0.6;
+}
+
+button:focus,
+input:focus {
+    outline: 3px solid #78abff;
+    outline-offset: 3px;
+}
+
+#controls {
+    position: fixed;
+    right: 1.5rem;
+    bottom: 1.5rem;
+    left: 1.5rem;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 0.75rem;
+    pointer-events: none;
+}
+
+#controls button {
+    opacity: 0.8;
+    pointer-events: auto;
+}
+
+#controls button:focus,
+#controls button:hover {
+    opacity: 1;
+}
+
+.icon-button {
+    display: grid;
+    place-items: center;
+    width: 3rem;
+    height: 3rem;
+    padding: 0;
+}
+
+.icon-button svg {
+    width: 1.5rem;
+    height: 1.5rem;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    pointer-events: none;
+}
+
+#sound[data-muted="true"] .sound-on-icon,
+#sound[data-muted="false"] .sound-off-icon,
+#fullscreen[data-active="true"] .enter-fullscreen-icon,
+#fullscreen[data-active="false"] .exit-fullscreen-icon {
+    display: none;
+}
+
+main:fullscreen #controls:not(:hover):not(:focus-within) button:not(#stop-watching):not([data-muted="true"]) {
+    opacity: 0;
+}
